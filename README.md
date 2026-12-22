@@ -53,12 +53,12 @@ Backend starts on: **http://localhost:8080**
 
 ### Password Reset Email
 
-Password reset links are single-use and expire after 30 minutes. The backend sends them through Brevo's transactional email HTTPS API, so SMTP ports are not required. Set `BREVO_API_KEY` to a Brevo API key and `MAIL_FROM` to a sender verified in Brevo. Set `FRONTEND_URL` to the frontend origin (locally `http://localhost:5173`). Never commit real credentials.
+Password reset links are single-use and expire after 30 minutes. The backend sends them through Gmail SMTP using Spring's `JavaMailSender`. Set `MAIL_USERNAME` to your Gmail address, `MAIL_PASSWORD` to a 16-character Gmail App Password (requires 2-Step Verification), and `MAIL_FROM` to your sender address (defaults to `MAIL_USERNAME`). Set `FRONTEND_URL` to the frontend origin (locally `http://localhost:5173`). Never commit real credentials.
 
 #### Local Testing
 
-1. Create a Brevo account, verify a sender address, and create an API key.
-2. From the `backend` directory, copy `.env.example` to `.env` and set `BREVO_API_KEY` to your newly rotated key, `MAIL_FROM` to your Brevo-verified sender, and `FRONTEND_URL` to `http://localhost:5173`. Spring Boot loads this local `.env`; it is git-ignored. Alternatively, set those variables in the backend process environment.
+1. Enable 2-Step Verification on your Google account and generate a 16-character App Password for Mail.
+2. From the `backend` directory, copy `.env.example` to `.env` and set `MAIL_USERNAME`, `MAIL_PASSWORD` (the App Password), `MAIL_FROM`, and `FRONTEND_URL` to `http://localhost:5173`. Spring Boot loads this local `.env`; it is git-ignored. Alternatively, set those variables in the backend process environment.
 3. Start the backend and frontend, request a reset for a registered address, and open the email's `/reset-password?token=...` link within 30 minutes.
 4. Set a new password, sign in with it, then verify the same reset link cannot be used again.
 
@@ -68,8 +68,11 @@ Configure these on the Render backend web service under **Environment**:
 
 | Variable | Value |
 |---|---|
-| `BREVO_API_KEY` | Brevo API key (secret) |
-| `MAIL_FROM` | Sender address verified in Brevo |
+| `MAIL_HOST` | SMTP host (default: `smtp.gmail.com`) |
+| `MAIL_PORT` | SMTP port (default: `587`) |
+| `MAIL_USERNAME` | Gmail address |
+| `MAIL_PASSWORD` | Gmail 16-character App Password (secret) |
+| `MAIL_FROM` | Sender email address (defaults to `MAIL_USERNAME`) |
 | `FRONTEND_URL` | Public frontend URL, without a trailing slash |
 | `CORS_ORIGINS` | Public frontend origin, e.g. `https://annadaan-frontend.onrender.com` |
 | `JWT_SECRET` | Long random production secret |
@@ -79,7 +82,7 @@ Configure these on the Render backend web service under **Environment**:
 | `DB_DRIVER` | `com.mysql.cj.jdbc.Driver` |
 | `HIBERNATE_DIALECT` | `org.hibernate.dialect.MySQLDialect` |
 
-For a Render static frontend, also set `VITE_API_URL` to `https://<backend-service>.onrender.com/api` at build time. Use a persistent external MySQL-compatible database: Render's free service filesystem is ephemeral, so the local file-based H2 default is not suitable for deployed user and reset-token data. Deploy both services, request a reset from the public site, confirm receipt through Brevo, submit the link, then verify login with the new password. Delivery has not been tested until this live check succeeds with valid Brevo credentials.
+For a Render static frontend, also set `VITE_API_URL` to `https://<backend-service>.onrender.com/api` at build time. Use a persistent external MySQL-compatible database: Render's free service filesystem is ephemeral, so the local file-based H2 default is not suitable for deployed user and reset-token data. Deploy both services, request a reset from the public site, confirm receipt through Gmail SMTP, submit the link, then verify login with the new password. Delivery has not been tested until this live check succeeds with valid Gmail SMTP credentials (note: some hosting tiers restrict outbound SMTP ports).
 
 ### 3. Frontend
 
@@ -127,16 +130,16 @@ Frontend starts on: **http://localhost:5173**
 
 ## Automated Email & SMS Notifications for Nearby NGOs
 
-Annadaan! includes automated Email (Brevo transactional API) and SMS (Twilio / Mock) notifications that alert eligible nearby NGOs immediately when a donor posts an available food donation.
+Annadaan! includes automated Email (Gmail SMTP via `JavaMailSender`) and SMS (Twilio / Mock) notifications that alert eligible nearby NGOs immediately when a donor posts an available food donation.
 
 ### Workflow & Trigger
 1. **Donor Submission**: Donor submits valid donation form.
 2. **Persistence**: Donation is saved with status `AVAILABLE` in MySQL / H2.
 3. **Transaction Commit**: Once the database transaction commits, a `DonationCreatedEvent` is published.
 4. **Asynchronous Dispatch**:
-   - `DonationEmailNotificationListener` triggers `DonationEmailService.sendNearbyDonationAlertEmails`, which identifies eligible nearby NGOs within matching radius (Haversine formula), validates email preferences (`isEmailNotificationsEnabled`), enforces idempotency per `(donation_id, recipient_id)`, and sends responsive HTML + plain-text alert emails with claim links via Brevo.
+   - `DonationEmailNotificationListener` triggers `DonationEmailService.sendNearbyDonationAlertEmails`, which identifies eligible nearby NGOs within matching radius (Haversine formula), validates email preferences (`isEmailNotificationsEnabled`), enforces idempotency per `(donation_id, recipient_id)`, and sends responsive HTML + plain-text alert emails with claim links via Gmail SMTP.
    - `DonationNotificationListener` evaluates NGO eligibility for SMS alerts within geographic radius, ensures opt-in consent (`isSmsNotificationsEnabled`), and dispatches SMS alerts via Twilio/Mock.
-5. **Fault Isolation**: If Brevo or the SMS provider encounters a failure, the donation remains `AVAILABLE` and unaffected. Failure for one recipient does not prevent alerts to other recipients.
+5. **Fault Isolation**: If SMTP or the SMS provider encounters a failure, the donation remains `AVAILABLE` and unaffected. Failure for one recipient does not prevent alerts to other recipients.
 6. **Idempotency**: Enforced at both the service layer and database logging tables (`email_notification_logs` and `sms_notification_logs`) to prevent duplicate deliveries.
 
 ### SMS Environment Variables
