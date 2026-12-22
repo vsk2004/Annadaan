@@ -1,5 +1,8 @@
 package com.fooddonation.backend.service;
 
+import com.cloudinary.Cloudinary;
+import com.cloudinary.utils.ObjectUtils;
+
 import com.fooddonation.backend.dto.*;
 import com.fooddonation.backend.entity.*;
 import com.fooddonation.backend.entity.Donation.DonationStatus;
@@ -10,7 +13,6 @@ import com.fooddonation.backend.repository.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.file.*;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -37,8 +38,7 @@ public class DonationService {
     @Autowired private DonationEmailService donationEmailService;
     @Autowired private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
-    @Value("${app.upload.dir:uploads}")
-    private String uploadDir;
+    @Autowired private Cloudinary cloudinary;
 
     public DonationResponse retryAcceptanceEmail(Long donationId, String requesterEmail) {
         EmailNotificationLog logEntry = donationEmailService.retryAcceptanceEmail(donationId, requesterEmail);
@@ -435,12 +435,21 @@ public class DonationService {
         if (file.getSize() > 10L * 1024 * 1024) {
             throw new IllegalArgumentException("Image must be under 10 MB");
         }
-        Path path = Paths.get(uploadDir);
-        if (!Files.exists(path)) Files.createDirectories(path);
-        String filename = UUID.randomUUID() + "_" + file.getOriginalFilename()
-                .replaceAll("[^a-zA-Z0-9._-]", "_");
-        Files.copy(file.getInputStream(), path.resolve(filename), StandardCopyOption.REPLACE_EXISTING);
-        return "/uploads/" + filename;
+        Map<?, ?> result = cloudinary.uploader().upload(
+                file.getBytes(),
+                ObjectUtils.asMap(
+                        "folder", "annadaan/donations",
+                        "public_id", UUID.randomUUID().toString(),
+                        "resource_type", "image"
+                )
+        );
+
+        Object secureUrl = result.get("secure_url");
+        if (secureUrl == null) {
+            throw new IOException("Cloudinary did not return a secure image URL");
+        }
+
+        return secureUrl.toString();
     }
 
     // ── Haversine Formula ──────────────────────────────────────

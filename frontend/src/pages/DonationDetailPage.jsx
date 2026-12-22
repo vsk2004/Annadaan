@@ -1,4 +1,4 @@
-import { API_ORIGIN } from '../api';
+import { resolveImageUrl } from '../api';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -86,7 +86,7 @@ export default function DonationDetailPage() {
   if (!donation) return null;
 
   const d = donation;
-  const imageUrl = d.imageUrl ? `${API_ORIGIN}${d.imageUrl}` : null;
+  const imageUrl = resolveImageUrl(d.imageUrl);
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto', padding: 32 }}>

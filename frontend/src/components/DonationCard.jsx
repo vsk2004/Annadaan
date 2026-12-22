@@ -1,4 +1,4 @@
-import { API_ORIGIN } from '../api';
+import { resolveImageUrl } from '../api';
 import { MapPin, Clock, CheckCircle, XCircle, Truck, Package, AlertTriangle, ChevronRight } from 'lucide-react';
 import { formatDistanceToNow, format } from 'date-fns';
 import StatusBadge from './StatusBadge';
@@ -22,7 +22,7 @@ export default function DonationCard({ donation: d, role, onCancel, onAccept, on
                           ? formatDistanceToNow(new Date(d.pickupDeadline), { addSuffix: false }) + ' left'
                           : 'Deadline passed';
   const dietary       = DIETARY_BADGE[d.dietaryType];
-  const imageUrl      = d.imageUrl ? `${API_ORIGIN}${d.imageUrl}` : null;
+  const imageUrl      = resolveImageUrl(d.imageUrl);
   const isAssignedNgo = role === 'NGO' && d.assignedNgoId != null;
 
   return (

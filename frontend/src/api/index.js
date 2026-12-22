@@ -66,3 +66,13 @@ export const ngoAPI = {
 };
 
 export default api;
+
+export const resolveImageUrl = (imageUrl) => {
+  if (!imageUrl) return null;
+
+  if (/^https?:\/\//i.test(imageUrl)) {
+    return imageUrl;
+  }
+
+  return `${API_ORIGIN}${imageUrl.startsWith('/') ? '' : '/'}${imageUrl}`;
+};
