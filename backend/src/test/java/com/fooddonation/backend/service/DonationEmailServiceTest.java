@@ -8,7 +8,7 @@ import com.fooddonation.backend.entity.Donation.QuantityUnit;
 import com.fooddonation.backend.entity.EmailNotificationLog.DeliveryStatus;
 import com.fooddonation.backend.entity.NgoProfile.VerificationStatus;
 import com.fooddonation.backend.entity.User.Role;
-import com.fooddonation.backend.exception.BrevoEmailDeliveryException;
+import com.fooddonation.backend.exception.EmailDeliveryException;
 import com.fooddonation.backend.exception.ForbiddenException;
 import com.fooddonation.backend.repository.DonationRepository;
 import com.fooddonation.backend.repository.EmailNotificationLogRepository;
@@ -38,7 +38,7 @@ class DonationEmailServiceTest {
     @Mock private NgoProfileRepository ngoProfileRepository;
     @Mock private UserRepository userRepository;
     @Mock private EmailNotificationLogRepository emailNotificationLogRepository;
-    @Mock private BrevoTransactionalEmailSender emailSender;
+    @Mock private SmtpEmailSender emailSender;
 
     @InjectMocks private DonationEmailService donationEmailService;
 
@@ -106,7 +106,7 @@ class DonationEmailServiceTest {
         when(emailNotificationLogRepository.findFirstByDonationIdOrderByCreatedAtDesc(101L)).thenReturn(Optional.empty());
         when(ngoProfileRepository.findByUserEmail("ravi.ngo@feedingindia.org")).thenReturn(Optional.of(ngoProfile));
         when(emailNotificationLogRepository.save(any(EmailNotificationLog.class))).thenAnswer(i -> i.getArgument(0));
-        when(emailSender.sendEmail(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("brevo-msg-12345");
+        when(emailSender.sendEmail(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn("smtp-msg-12345");
 
         EmailNotificationLog result = donationEmailService.sendAcceptanceEmailNotification(101L);
 
@@ -226,14 +226,14 @@ class DonationEmailServiceTest {
 
     @Test
     @DisplayName("Scenario 8: Email provider failure is logged and recorded as FAILED without throwing runtime error")
-    void testBrevoProviderFailureLoggedAndHandledGracefully() {
+    void testSmtpProviderFailureLoggedAndHandledGracefully() {
         when(donationRepository.findById(101L)).thenReturn(Optional.of(donation));
         when(emailNotificationLogRepository.existsByDonationIdAndDeliveryStatus(101L, DeliveryStatus.SENT)).thenReturn(false);
         when(emailNotificationLogRepository.findFirstByDonationIdOrderByCreatedAtDesc(101L)).thenReturn(Optional.empty());
         when(ngoProfileRepository.findByUserEmail(anyString())).thenReturn(Optional.of(ngoProfile));
         when(emailNotificationLogRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(emailSender.sendEmail(any(), any(), any(), any(), any()))
-                .thenThrow(new BrevoEmailDeliveryException("Brevo API error (401): Unauthorized"));
+                .thenThrow(new EmailDeliveryException("SMTP authentication failed: Unauthorized"));
 
         EmailNotificationLog result = donationEmailService.sendAcceptanceEmailNotification(101L);
 
@@ -455,7 +455,7 @@ class DonationEmailServiceTest {
 
         // NGO 1 fails, NGO 2 succeeds
         when(emailSender.sendEmail(eq("fail@example.com"), anyString(), anyString(), anyString(), anyString()))
-                .thenThrow(new BrevoEmailDeliveryException("Brevo API rate limited"));
+                .thenThrow(new EmailDeliveryException("SMTP rate limited"));
         when(emailSender.sendEmail(eq("success@example.com"), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn("msg-success-123");
 
@@ -463,7 +463,7 @@ class DonationEmailServiceTest {
 
         assertEquals(2, logs.size());
         assertEquals(DeliveryStatus.FAILED, logs.get(0).getDeliveryStatus());
-        assertTrue(logs.get(0).getFailureReason().contains("Brevo API rate limited"));
+        assertTrue(logs.get(0).getFailureReason().contains("SMTP rate limited"));
 
         assertEquals(DeliveryStatus.SENT, logs.get(1).getDeliveryStatus());
         assertEquals("msg-success-123", logs.get(1).getProviderMessageId());

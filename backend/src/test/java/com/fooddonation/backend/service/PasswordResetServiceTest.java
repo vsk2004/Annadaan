@@ -3,7 +3,7 @@ package com.fooddonation.backend.service;
 import com.fooddonation.backend.dto.ResetPasswordRequest;
 import com.fooddonation.backend.entity.PasswordResetToken;
 import com.fooddonation.backend.entity.User;
-import com.fooddonation.backend.exception.BrevoEmailDeliveryException;
+import com.fooddonation.backend.exception.EmailDeliveryException;
 import com.fooddonation.backend.repository.PasswordResetTokenRepository;
 import com.fooddonation.backend.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +37,7 @@ class PasswordResetServiceTest {
     @Mock private UserRepository userRepository;
     @Mock private PasswordResetTokenRepository resetTokenRepository;
     @Mock private PasswordEncoder passwordEncoder;
-    @Mock private BrevoTransactionalEmailSender emailSender;
+    @Mock private SmtpEmailSender emailSender;
     @InjectMocks private PasswordResetService service;
 
     private User user;
@@ -86,7 +86,7 @@ class PasswordResetServiceTest {
         when(resetTokenRepository.findFirstByUserIdOrderByCreatedAtDesc(7L)).thenReturn(Optional.empty());
         PasswordResetToken savedToken = PasswordResetToken.builder().id(3L).user(user).build();
         when(resetTokenRepository.save(any(PasswordResetToken.class))).thenReturn(savedToken);
-        doThrow(new BrevoEmailDeliveryException()).when(emailSender)
+        doThrow(new EmailDeliveryException()).when(emailSender)
                 .sendResetEmail(anyString(), anyString(), anyString());
 
         service.sendResetLink("user@example.com");
