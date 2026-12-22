@@ -29,3 +29,13 @@ backend/uploads/
 .DS_Store
 Thumbs.db
 *.log
+
+# Local databases
+backend/*.mv.db
+backend/*.trace.db
+backend/*.db
+
+# Local databases
+backend/*.mv.db
+backend/*.trace.db
+backend/*.db
