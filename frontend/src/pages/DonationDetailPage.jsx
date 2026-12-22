@@ -67,7 +67,7 @@ export default function DonationDetailPage() {
       if (data.emailNotificationStatus === 'SENT') {
         toast.success('Notification email sent successfully!');
       } else {
-        toast.error('Notification email delivery failed: ' + (data.emailFailureReason || 'Please check Brevo settings'));
+        toast.error('Notification email delivery failed: ' + (data.emailFailureReason || 'Please check SMTP email settings'));
       }
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to retry notification email');
