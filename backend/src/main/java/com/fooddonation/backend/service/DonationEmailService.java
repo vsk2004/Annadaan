@@ -41,7 +41,7 @@ public class DonationEmailService {
     @Autowired private NgoProfileRepository ngoProfileRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private EmailNotificationLogRepository emailNotificationLogRepository;
-    @Autowired private BrevoTransactionalEmailSender emailSender;
+    @Autowired private SmtpEmailSender emailSender;
 
     @Value("${app.email.notification-radius-km:${app.sms.notification-radius-km:10.0}}")
     private Double emailNotificationRadiusKm = 10.0;

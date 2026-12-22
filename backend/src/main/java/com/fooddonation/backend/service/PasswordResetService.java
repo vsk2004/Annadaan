@@ -3,7 +3,7 @@ package com.fooddonation.backend.service;
 import com.fooddonation.backend.dto.ResetPasswordRequest;
 import com.fooddonation.backend.entity.PasswordResetToken;
 import com.fooddonation.backend.entity.User;
-import com.fooddonation.backend.exception.BrevoEmailDeliveryException;
+import com.fooddonation.backend.exception.EmailDeliveryException;
 import com.fooddonation.backend.repository.PasswordResetTokenRepository;
 import com.fooddonation.backend.repository.UserRepository;
 import org.slf4j.Logger;
@@ -31,10 +31,10 @@ public class PasswordResetService {
     @Autowired private UserRepository userRepository;
     @Autowired private PasswordResetTokenRepository resetTokenRepository;
     @Autowired private PasswordEncoder passwordEncoder;
-    @Autowired private BrevoTransactionalEmailSender emailSender;
+    @Autowired private SmtpEmailSender emailSender;
 
     @Value("${app.frontend.url}") private String frontendUrl;
-    @Value("${app.mail.from:projectannadaan@gmail.com}") private String senderAddress;
+    @Value("${app.mail.from:${MAIL_USERNAME:projectannadaan@gmail.com}}") private String senderAddress;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -76,9 +76,9 @@ public class PasswordResetService {
             emailSender.sendResetEmail(user.getEmail(), "Reset your Annadaan! password",
                     "We received a request to reset your password. Use this link within 30 minutes:\n\n"
                             + resetUrl + "\n\nIf you did not request this, you can ignore this email.");
-        } catch (BrevoEmailDeliveryException e) {
+        } catch (EmailDeliveryException e) {
             resetTokenRepository.delete(resetToken);
-            logger.warn("Password reset email delivery failed; the reset token was revoked. Ensure BREVO_API_KEY is configured in backend/.env and sender [{}] is verified in Brevo.", senderAddress);
+            logger.warn("Password reset email delivery failed; the reset token was revoked. Ensure MAIL_USERNAME and MAIL_PASSWORD (Gmail App Password) are configured in backend/.env for sender [{}].", senderAddress);
         }
     }
 
