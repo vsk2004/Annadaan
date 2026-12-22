@@ -1,156 +1,208 @@
+
 package com.fooddonation.backend.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fooddonation.backend.exception.EmailDeliveryException;
-import jakarta.mail.Multipart;
-import jakarta.mail.Session;
-import jakarta.mail.internet.InternetAddress;
-import jakarta.mail.internet.MimeMessage;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mail.MailAuthenticationException;
-import org.springframework.mail.MailSendException;
-import org.springframework.mail.javamail.JavaMailSender;
 
-import java.util.Properties;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
 class SmtpEmailSenderTest {
 
-    private static final String SMTP_USERNAME = "sender@gmail.com";
-    private static final String SMTP_PASSWORD = "test-app-password";
-    private static final String RESET_TOKEN = "test-reset-token";
+    private static final String API_KEY = "test-brevo-api-key";
+    private static final String SENDER = "notifications@example.com";
 
-    @Mock
-    private JavaMailSender javaMailSender;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
+    private HttpServer server;
     private SmtpEmailSender sender;
 
+    private final AtomicReference<String> requestBody = new AtomicReference<>();
+    private final AtomicReference<String> apiKeyHeader = new AtomicReference<>();
+
+    private volatile int responseStatus;
+    private volatile String responseBody;
+
     @BeforeEach
-    void setUp() {
-        lenient().when(javaMailSender.createMimeMessage())
-                .thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
-        sender = new SmtpEmailSender(javaMailSender, SMTP_USERNAME, SMTP_PASSWORD, "sender@gmail.com", "Annadaan");
+    void setUp() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+
+        responseStatus = 200;
+        responseBody = """
+                {"messageId":"<test-brevo-message-id>"}
+                """;
+
+        server.createContext("/v3/smtp/email", exchange -> {
+            requestBody.set(new String(
+                    exchange.getRequestBody().readAllBytes(),
+                    StandardCharsets.UTF_8));
+
+            apiKeyHeader.set(
+                    exchange.getRequestHeaders().getFirst("api-key"));
+
+            byte[] body = responseBody.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set(
+                    "Content-Type", "application/json");
+
+            exchange.sendResponseHeaders(responseStatus, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        server.start();
+
+        String apiUrl = "http://127.0.0.1:"
+                + server.getAddress().getPort() + "/v3/smtp/email";
+
+        sender = new SmtpEmailSender(
+                objectMapper,
+                API_KEY,
+                SENDER,
+                "Annadaan",
+                apiUrl
+        );
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (server != null) {
+            server.stop(0);
+        }
     }
 
     @Test
-    void sendsPlainTextResetEmailViaJavaMailSender() throws Exception {
-        sender.sendResetEmail("user@example.com", "Reset password", "Use token " + RESET_TOKEN);
-
-        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(javaMailSender).send(captor.capture());
-
-        MimeMessage message = captor.getValue();
-        InternetAddress from = (InternetAddress) message.getFrom()[0];
-        assertEquals("sender@gmail.com", from.getAddress());
-        assertEquals("Annadaan", from.getPersonal());
-        assertEquals("user@example.com", ((InternetAddress) message.getAllRecipients()[0]).getAddress());
-        assertEquals("Reset password", message.getSubject());
-        assertTrue(message.getContent().toString().contains(RESET_TOKEN));
-        assertNotNull(message.getMessageID());
-    }
-
-    @Test
-    void sendsHtmlAndTextMultipartEmailWithRecipientName() throws Exception {
+    void sendsPlainTextResetEmailThroughBrevo() throws Exception {
         String messageId = sender.sendEmail(
+                "user@example.com",
+                null,
+                "Reset password",
+                null,
+                "Use token test-reset-token"
+        );
+
+        assertEquals("<test-brevo-message-id>", messageId);
+        assertEquals(API_KEY, apiKeyHeader.get());
+
+        JsonNode json = objectMapper.readTree(requestBody.get());
+
+        assertEquals(SENDER, json.path("sender").path("email").asText());
+        assertEquals("Annadaan", json.path("sender").path("name").asText());
+        assertEquals("user@example.com",
+                json.path("to").get(0).path("email").asText());
+        assertEquals("Reset password", json.path("subject").asText());
+        assertTrue(json.path("textContent").asText()
+                .contains("test-reset-token"));
+    }
+
+    @Test
+    void sendsHtmlAndTextEmailWithRecipientName() throws Exception {
+        sender.sendEmail(
                 "john@example.com",
                 "John Donor",
-                "Your Annadaan Donation Has Been Accepted!",
+                "Donation accepted",
                 "<h1>Accepted</h1>",
                 "Accepted text"
         );
 
-        assertNotNull(messageId);
-        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(javaMailSender).send(captor.capture());
+        JsonNode json = objectMapper.readTree(requestBody.get());
 
-        MimeMessage message = captor.getValue();
-        InternetAddress from = (InternetAddress) message.getFrom()[0];
-        InternetAddress to = (InternetAddress) message.getAllRecipients()[0];
-        assertEquals("sender@gmail.com", from.getAddress());
-        assertEquals("Annadaan", from.getPersonal());
-        assertEquals("john@example.com", to.getAddress());
-        assertEquals("John Donor", to.getPersonal());
-        assertEquals("Your Annadaan Donation Has Been Accepted!", message.getSubject());
+        assertEquals(
+                "john@example.com",
+                json.path("to").get(0).path("email").asText());
 
-        assertInstanceOf(Multipart.class, message.getContent());
-        String combinedText = collectMultipartContent((Multipart) message.getContent(), "text/plain");
-        String combinedHtml = collectMultipartContent((Multipart) message.getContent(), "text/html");
-        assertTrue(combinedText.contains("Accepted text"));
-        assertTrue(combinedHtml.contains("<h1>Accepted</h1>"));
-    }
+        assertEquals(
+                "John Donor",
+                json.path("to").get(0).path("name").asText());
 
-    private String collectMultipartContent(Multipart multipart, String mimePrefix) throws Exception {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < multipart.getCount(); i++) {
-            var part = multipart.getBodyPart(i);
-            Object content = part.getContent();
-            if (content instanceof Multipart nested) {
-                sb.append(collectMultipartContent(nested, mimePrefix));
-            } else if (part.getContentType() != null && part.getContentType().toLowerCase().startsWith(mimePrefix)) {
-                sb.append(content);
-            }
-        }
-        return sb.toString();
+        assertEquals("<h1>Accepted</h1>",
+                json.path("htmlContent").asText());
+
+        assertEquals("Accepted text",
+                json.path("textContent").asText());
     }
 
     @Test
-    void fallsBackToSmtpUsernameWhenMailFromIsBlank() throws Exception {
-        SmtpEmailSender fallbackSender = new SmtpEmailSender(javaMailSender, SMTP_USERNAME, SMTP_PASSWORD, "", "Annadaan");
+    void rejectsBrevoApiFailureWithoutExposingApiKey() {
+        responseStatus = 401;
+        responseBody = """
+                {"message":"Invalid API key"}
+                """;
 
-        fallbackSender.sendResetEmail("user@example.com", "Subject", "Body");
+        EmailDeliveryException exception = assertThrows(
+                EmailDeliveryException.class,
+                () -> sender.sendResetEmail(
+                        "user@example.com", "Reset", "Reset token"));
 
-        ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(javaMailSender).send(captor.capture());
-        assertEquals(SMTP_USERNAME, ((InternetAddress) captor.getValue().getFrom()[0]).getAddress());
+        assertTrue(exception.getMessage().contains("401"));
+        assertFalse(exception.getMessage().contains(API_KEY));
     }
 
     @Test
-    void rejectsAuthenticationFailureWithoutExposingSecrets() {
-        doThrow(new MailAuthenticationException("535-5.7.8 Username and Password not accepted"))
-                .when(javaMailSender).send(any(MimeMessage.class));
+    void rejectsMissingApiKey() {
+        SmtpEmailSender unconfiguredSender = new SmtpEmailSender(
+                objectMapper,
+                "",
+                SENDER,
+                "Annadaan",
+                "http://127.0.0.1:" + server.getAddress().getPort()
+                        + "/v3/smtp/email"
+        );
 
-        EmailDeliveryException exception = assertThrows(EmailDeliveryException.class,
-                () -> sender.sendResetEmail("user@example.com", "Reset password", RESET_TOKEN));
+        assertThrows(
+                EmailDeliveryException.class,
+                () -> unconfiguredSender.sendResetEmail(
+                        "user@example.com", "Reset", "Body"));
 
-        assertFalse(exception.getMessage().contains(SMTP_PASSWORD));
-        assertFalse(exception.getMessage().contains(RESET_TOKEN));
-        assertTrue(exception.getMessage().contains("SMTP authentication failed"));
+        assertNull(requestBody.get());
     }
 
     @Test
-    void rejectsMailSendFailureWithoutExposingSecrets() {
-        doThrow(new MailSendException("Connection timed out"))
-                .when(javaMailSender).send(any(MimeMessage.class));
+    void rejectsMissingSenderAddress() {
+        SmtpEmailSender unconfiguredSender = new SmtpEmailSender(
+                objectMapper,
+                API_KEY,
+                "",
+                "Annadaan",
+                "http://127.0.0.1:" + server.getAddress().getPort()
+                        + "/v3/smtp/email"
+        );
 
-        EmailDeliveryException exception = assertThrows(EmailDeliveryException.class,
-                () -> sender.sendResetEmail("user@example.com", "Reset password", RESET_TOKEN));
+        assertThrows(
+                EmailDeliveryException.class,
+                () -> unconfiguredSender.sendResetEmail(
+                        "user@example.com", "Reset", "Body"));
 
-        assertFalse(exception.getMessage().contains(SMTP_PASSWORD));
-        assertFalse(exception.getMessage().contains(RESET_TOKEN));
-        assertTrue(exception.getMessage().contains("Connection timed out"));
-    }
-
-    @Test
-    void rejectsMissingCredentialsWithoutCallingMailSender() {
-        SmtpEmailSender unconfiguredSender = new SmtpEmailSender(javaMailSender, "", "", "sender@gmail.com", "Annadaan");
-
-        assertThrows(EmailDeliveryException.class,
-                () -> unconfiguredSender.sendResetEmail("user@example.com", "Reset password", RESET_TOKEN));
-        verify(javaMailSender, never()).send(any(MimeMessage.class));
+        assertNull(requestBody.get());
     }
 
     @Test
     void rejectsBlankRecipientEmail() {
-        assertThrows(EmailDeliveryException.class,
-                () -> sender.sendEmail("   ", "Donor", "Subject", "<p>hi</p>", "hi"));
-        verify(javaMailSender, never()).send(any(MimeMessage.class));
+        assertThrows(
+                EmailDeliveryException.class,
+                () -> sender.sendEmail(
+                        "   ", "Donor", "Subject", "<p>Hi</p>", "Hi"));
+
+        assertNull(requestBody.get());
+    }
+
+    @Test
+    void rejectsBrevoResponseWithoutMessageId() {
+        responseBody = """
+                {"message":"Accepted"}
+                """;
+
+        assertThrows(
+                EmailDeliveryException.class,
+                () -> sender.sendResetEmail(
+                        "user@example.com", "Reset", "Body"));
     }
 }
