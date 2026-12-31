@@ -1,6 +1,8 @@
-# FoodBridge — Food Donation Platform
+# Annadaan – Food Donation & NGO Matching Platform
 
-A full-stack food donation platform connecting food donors with verified NGOs through GPS-based matching.
+Annadaan is a full-stack food donation platform that
+connects food donors with nearby verified NGOs to
+reduce food wastage and support communities in need.
 
 ## Tech Stack
 
